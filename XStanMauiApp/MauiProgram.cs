@@ -17,7 +17,9 @@ namespace XStanMauiApp
                     fonts.AddFont("OpenSans-Semibold.ttf", "OpenSansSemibold");
                 });
 
-            builder.Services.AddSingleton<IFileUploadService, HttpFileUploadService>();
+            builder.Services.AddSingleton<FtpLogger>();
+            builder.Services.AddSingleton<PasswordVault>();
+            builder.Services.AddSingleton<IFileUploadService, SftpFileUploadService>();
             builder.Services.AddTransient<MainViewModel>();
             builder.Services.AddTransient<MainPage>();
 

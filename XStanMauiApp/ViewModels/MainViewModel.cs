@@ -14,9 +14,12 @@ namespace XStanMauiApp.ViewModels
         private bool _isBusy;
         private bool _lastUploadFailed;
 
-        public MainViewModel(IFileUploadService uploader)
+        private readonly PasswordVault _vault;
+
+        public MainViewModel(IFileUploadService uploader, PasswordVault vault)
         {
             _uploader = uploader;
+            _vault = vault;
             AddFileCommand = new Command(async () => await AddFileAsync(), () => !IsBusy);
             UploadCommand = new Command(async () => await UploadAsync(), () => !IsBusy && HasFile);
             TryAgainCommand = new Command(async () => await UploadAsync(), () => !IsBusy && HasFile && _lastUploadFailed);
@@ -70,6 +73,13 @@ namespace XStanMauiApp.ViewModels
             {
                 var result = await FilePicker.Default.PickAsync(options);
                 if (result is null) { Status = "No file selected."; return; }
+                var problem = MenuFileValidator.Validate(result.FullPath);
+                if (problem is not null)
+                {
+                    Status = $"Rejected: {problem}";
+                    await ShowResultAsync("NOK", problem);
+                    return;
+                }
                 SetFile(result.FullPath);
                 Status = $"Added {result.FileName}.";
             }
@@ -82,9 +92,13 @@ namespace XStanMauiApp.ViewModels
         private async Task UploadAsync()
         {
             if (!HasFile) return;
+            if (!await EnsurePasswordAsync()) { Status = "Upload cancelled: no server password."; return; }
+
             IsBusy = true;
             Progress = 0;
             Status = "Uploading…";
+            var ok = false;
+            string detail;
             try
             {
                 var progress = new Progress<double>(p =>
@@ -96,16 +110,39 @@ namespace XStanMauiApp.ViewModels
                 _lastUploadFailed = false;
                 Progress = 1;
                 Status = "Upload completed.";
+                ok = true;
+                detail = "File uploaded to the server over SFTP.";
             }
             catch (Exception ex)
             {
                 _lastUploadFailed = true;
                 Status = $"Upload failed: {ex.Message} Press Try Again.";
+                detail = ex.Message;
             }
             finally
             {
                 IsBusy = false;
             }
+            await ShowResultAsync(ok ? "OK" : "NOK", detail);
+        }
+
+        /// <summary>Asks for the server password once and stores it encrypted (Windows DPAPI).</summary>
+        private async Task<bool> EnsurePasswordAsync()
+        {
+            if (_vault.HasPassword) return true;
+            var page = Application.Current?.Windows.FirstOrDefault()?.Page;
+            if (page is null) return false;
+            var pwd = await page.DisplayPromptAsync("server password", "Enter the FTP password (stored encrypted):",
+                "Save", "Cancel", maxLength: 128);
+            if (string.IsNullOrEmpty(pwd)) return false;
+            _vault.Save(pwd);
+            return true;
+        }
+
+        private static Task ShowResultAsync(string result, string detail)
+        {
+            var page = Application.Current?.Windows.FirstOrDefault()?.Page;
+            return page is null ? Task.CompletedTask : page.DisplayAlertAsync("Upload result", $"{result}{Environment.NewLine}{detail}", "OK");
         }
 
         private void SetFile(string? path)
