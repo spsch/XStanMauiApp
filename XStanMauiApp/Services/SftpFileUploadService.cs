@@ -5,18 +5,16 @@ namespace XStanMauiApp.Services
     /// <summary>Uploads the selected file to the remote server over SFTP (SSH, port 22) with verbose logging.</summary>
     public sealed class SftpFileUploadService : IFileUploadService
     {
-        public const string Host = "37.9.175.165";
-        public const int Port = 22;
-        public const string UserName = "portstanle1.portstanley.cz";
-
+        private readonly UploadSettingsStore _settings;
         private readonly PasswordVault _vault;
         private readonly FtpLogger _log;
 
         private readonly string _hostKeyPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "XStanMauiApp", "sftp.hostkey");
 
-        public SftpFileUploadService(PasswordVault vault, FtpLogger log)
+        public SftpFileUploadService(UploadSettingsStore settings, PasswordVault vault, FtpLogger log)
         {
+            _settings = settings;
             _vault = vault;
             _log = log;
         }
@@ -39,7 +37,8 @@ namespace XStanMauiApp.Services
                 var password = _vault.Load();
                 _log.Info("Password loaded from encrypted store.");
 
-                await Task.Run(() => Upload(filePath, size, password, progress, cancellationToken), cancellationToken);
+                var settings = _settings.Load(); // re-read from disk on every upload
+                await Task.Run(() => Upload(settings, filePath, size, password, progress, cancellationToken), cancellationToken);
 
                 progress.Report(1);
                 _log.Info("RESULT: OK");
@@ -57,12 +56,11 @@ namespace XStanMauiApp.Services
             }
         }
 
-        private void Upload(string filePath, long size, string password, IProgress<double> progress, CancellationToken ct)
+        private void Upload(UploadSettings cfg, string filePath, long size, string password, IProgress<double> progress, CancellationToken ct)
         {
-            var remotePath = Path.GetFileName(filePath);
-            _log.Info($"Connecting to {Host}:{Port} as '{UserName}'...");
+            _log.Info($"Connecting to {cfg.Host}:{cfg.SftpPort} as '{cfg.UserName}'...");
 
-            using var client = new SftpClient(Host, Port, UserName, password) { OperationTimeout = TimeSpan.FromSeconds(60) };
+            using var client = new SftpClient(cfg.Host, cfg.SftpPort, cfg.UserName, password) { OperationTimeout = TimeSpan.FromSeconds(60) };
             client.ConnectionInfo.Timeout = TimeSpan.FromSeconds(30);
             client.HostKeyReceived += (_, e) =>
             {
@@ -78,6 +76,9 @@ namespace XStanMauiApp.Services
 
             try
             {
+                var targetDir = ResolveRemoteDirectory(client, cfg);
+                var remotePath = targetDir.TrimEnd('/') + "/" + MenuFileValidator.RequiredName;
+
                 using var local = File.OpenRead(filePath);
                 int lastQuarter = -1;
                 _log.Info($"Uploading to '{remotePath}' (overwrite allowed)...");
@@ -99,6 +100,35 @@ namespace XStanMauiApp.Services
                 client.Disconnect();
                 _log.Info("Disconnected.");
             }
+        }
+
+        /// <summary>
+        /// Walks the configured directory chain (e.g. portstanley.cz, www, img, denni_nabidka) one level at a time,
+        /// listing each level and requiring the next directory to be present. Returns the absolute path of the last one.
+        /// </summary>
+        private string ResolveRemoteDirectory(SftpClient client, UploadSettings cfg)
+        {
+            var current = client.WorkingDirectory;
+            foreach (var name in cfg.RemoteDirectorySegments())
+            {
+                _log.Info($"Listing directories in '{current}'...");
+                var dirs = client.ListDirectory(current)
+                    .Where(f => f.IsDirectory && f.Name is not ("." or ".."))
+                    .Select(f => f.Name)
+                    .ToList();
+                _log.Info($"Found {dirs.Count} directories: {(dirs.Count == 0 ? "(none)" : string.Join(", ", dirs))}");
+
+                if (!dirs.Contains(name, StringComparer.Ordinal))
+                {
+                    _log.Error($"Directory '{name}' not found in '{current}'.");
+                    throw new RemoteDirectoryNotFoundException(name, current);
+                }
+
+                current = current.TrimEnd('/') + "/" + name;
+                _log.Info($"Directory '{name}' found; now at '{current}'.");
+            }
+            _log.Info($"Target directory reached: '{current}'. Starting upload.");
+            return current;
         }
 
         /// <summary>Trust-on-first-use: pin the first host key, reject any later change.</summary>

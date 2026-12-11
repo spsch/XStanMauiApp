@@ -1,39 +1,23 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
-<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:vm="clr-namespace:XStanMauiApp.ViewModels"
-             x:Class="XStanMauiApp.MainPage"
-             x:DataType="vm:MainViewModel"
-             Title="{Binding AppName}">
-
-    <Grid RowDefinitions="Auto,*,Auto,Auto">
-
-        <!-- Header -->
-        <Border Grid.Row="0" BackgroundColor="{StaticResource Primary}" StrokeThickness="0" Padding="16,12">
-            <Label Text="{Binding AppName}" TextColor="White" FontSize="22" FontAttributes="Bold"
-                   SemanticProperties.HeadingLevel="Level1" />
-        </Border>
-
-        <!-- Content -->
-        <VerticalStackLayout Grid.Row="1" Padding="24" Spacing="16" VerticalOptions="Center" MaximumWidthRequest="600">
-            <Label Text="{Binding FileText}" HorizontalTextAlignment="Center" LineBreakMode="MiddleTruncation" />
-            <Button Text="Add File with Menu" Command="{Binding AddFileCommand}"
-                    SemanticProperties.Hint="Opens a menu to choose a file" />
-            <Button Text="Upload to Web" Command="{Binding UploadCommand}"
-                    SemanticProperties.Hint="Uploads the selected file" />
-            <Button Text="Try Again" Command="{Binding TryAgainCommand}"
-                    SemanticProperties.Hint="Retries the last failed upload" />
-        </VerticalStackLayout>
-
-        <!-- Status bar + progress bar -->
-        <VerticalStackLayout Grid.Row="2" Padding="16,8" Spacing="6" BackgroundColor="{AppThemeBinding Light=#EEEEEE, Dark=#2B2B2B}">
-            <Label Text="{Binding Status}" FontSize="13" SemanticProperties.Description="Status" />
-            <ProgressBar Progress="{Binding Progress}" />
-        </VerticalStackLayout>
-
-        <!-- Footer -->
-        <Border Grid.Row="3" BackgroundColor="{StaticResource Primary}" StrokeThickness="0" Padding="16,8">
-            <Label Text="{Binding FooterText}" TextColor="White" FontSize="12" HorizontalTextAlignment="Center" />
-        </Border>
-    </Grid>
+﻿<ContentPage Title="{Binding AppName}" x:Class="XStanMauiApp.MainPage" x:DataType="vm:MainViewModel" xmlns="http://schemas.microsoft.com/dotnet/2021/maui" xmlns:vm="clr-namespace:XStanMauiApp.ViewModels" xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
+  <Grid RowDefinitions="Auto,*,Auto,Auto">
+    <Border BackgroundColor="{StaticResource Primary}" Grid.Row="0" Padding="16,12" StrokeThickness="0">
+      <Label FontAttributes="Bold" FontSize="22" SemanticProperties.HeadingLevel="Level1" Text="{Binding AppName}" TextColor="White" />
+    </Border>
+    <VerticalStackLayout Grid.Row="1" MaximumWidthRequest="600" Padding="24" Spacing="16" VerticalOptions="Center">
+      <Label HorizontalTextAlignment="Center" LineBreakMode="MiddleTruncation" Text="{Binding FileText}" />
+      <Button Command="{Binding AddFileCommand}" SemanticProperties.Hint="Opens a menu to choose a file" Text="Vyber soubor s dnešním Menu" />
+      <Button Command="{Binding UploadCommand}" SemanticProperties.Hint="Uploads the selected file" Text="Nahraj soubor" />
+      <Button Command="{Binding TryAgainCommand}" SemanticProperties.Hint="Retries the last failed upload" Text="Zkusit znovu" />
+    </VerticalStackLayout>
+    <VerticalStackLayout BackgroundColor="{AppThemeBinding Light=#EEEEEE, Dark=#2B2B2B}" Grid.Row="2" Padding="16,8" Spacing="6">
+      <Label FontSize="13" SemanticProperties.Description="Status" Text="{Binding Status}" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <ProgressBar Progress="{Binding Progress}" ProgressColor="{Binding ProgressColor}" VerticalOptions="Center" />
+        <Label FontAttributes="Bold" Grid.Column="1" MinimumWidthRequest="48" Text="{Binding ProgressRemark}" TextColor="{Binding ProgressColor}" />
+      </Grid>
+    </VerticalStackLayout>
+    <Border BackgroundColor="{StaticResource Primary}" Grid.Row="3" Padding="16,8" StrokeThickness="0">
+      <Label FontSize="12" HorizontalTextAlignment="Center" Text="{Binding FooterText}" TextColor="White" />
+    </Border>
+  </Grid>
 </ContentPage>

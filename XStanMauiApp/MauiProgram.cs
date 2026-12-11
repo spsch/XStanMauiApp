@@ -18,6 +18,7 @@ namespace XStanMauiApp
                 });
 
             builder.Services.AddSingleton<FtpLogger>();
+            builder.Services.AddSingleton<UploadSettingsStore>();
             builder.Services.AddSingleton<PasswordVault>();
             builder.Services.AddSingleton<IFileUploadService, SftpFileUploadService>();
             builder.Services.AddTransient<MainViewModel>();
@@ -27,7 +28,9 @@ namespace XStanMauiApp
             builder.Logging.AddDebug();
 #endif
 
-            return builder.Build();
+            var app = builder.Build();
+            app.Services.GetRequiredService<UploadSettingsStore>().EnsureExists();
+            return app;
         }
     }
 }

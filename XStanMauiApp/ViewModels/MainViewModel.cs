@@ -9,10 +9,12 @@ namespace XStanMauiApp.ViewModels
     {
         private readonly IFileUploadService _uploader;
         private string? _filePath;
-        private string _status = "Ready. Add a file to begin.";
+        private string _status = "Připraven. Vyber soubor pro načtení.";
         private double _progress;
         private bool _isBusy;
         private bool _lastUploadFailed;
+        private Color _progressColor = Colors.DodgerBlue;
+        private string _progressRemark = "";
 
         private readonly PasswordVault _vault;
 
@@ -33,10 +35,19 @@ namespace XStanMauiApp.ViewModels
         public ICommand TryAgainCommand { get; }
 
         public bool HasFile => !string.IsNullOrEmpty(_filePath);
-        public string FileText => HasFile ? _filePath! : "No file selected";
+        public string FileText => HasFile ? _filePath! : "Není vybrán žádný soubor";
 
         public string Status { get => _status; private set => Set(ref _status, value); }
         public double Progress { get => _progress; private set => Set(ref _progress, value); }
+
+        public Color ProgressColor { get => _progressColor; private set => Set(ref _progressColor, value); }
+        public string ProgressRemark { get => _progressRemark; private set => Set(ref _progressRemark, value); }
+
+        private void SetProgressState(Color color, string remark)
+        {
+            ProgressColor = color;
+            ProgressRemark = remark;
+        }
 
         public bool IsBusy
         {
@@ -50,19 +61,19 @@ namespace XStanMauiApp.ViewModels
             if (page is null) return;
 
             // Menu of ways to add a file.
-            var choice = await page.DisplayActionSheetAsync("Add File", "Cancel", HasFile ? "Remove current file" : null,
-                "Browse for a file…", "Browse for an image…");
+            var choice = await page.DisplayActionSheetAsync("Vybrat soubor", "Zrušit", HasFile ? "Smazat současný soubor" : null,
+                "Vybrat soubor…", "Vybrat obrázek…");
             switch (choice)
             {
-                case "Browse for a file…":
+                case "Vybrat soubor…":
                     await PickAsync(PickOptions.Default);
                     break;
-                case "Browse for an image…":
+                case "Vybrat obrázek…":
                     await PickAsync(PickOptions.Images);
                     break;
-                case "Remove current file":
+                case "Smazat současný soubor":
                     SetFile(null);
-                    Status = "File removed.";
+                    Status = "Soubor smazán.";
                     break;
             }
         }
@@ -72,7 +83,7 @@ namespace XStanMauiApp.ViewModels
             try
             {
                 var result = await FilePicker.Default.PickAsync(options);
-                if (result is null) { Status = "No file selected."; return; }
+                if (result is null) { Status = "Není vybrán žádný soubor."; return; }
                 var problem = MenuFileValidator.Validate(result.FullPath);
                 if (problem is not null)
                 {
@@ -81,24 +92,26 @@ namespace XStanMauiApp.ViewModels
                     return;
                 }
                 SetFile(result.FullPath);
-                Status = $"Added {result.FileName}.";
+                Status = $"Přidán soubor {result.FileName}.";
             }
             catch (Exception ex)
             {
-                Status = $"Could not add file: {ex.Message}";
+                Status = $"Nelze přidat soubor: {ex.Message}";
             }
         }
 
         private async Task UploadAsync()
         {
             if (!HasFile) return;
-            if (!await EnsurePasswordAsync()) { Status = "Upload cancelled: no server password."; return; }
+            if (!await EnsurePasswordAsync()) { Status = "Chyba: není zadáno heslo."; return; }
 
             IsBusy = true;
             Progress = 0;
-            Status = "Uploading…";
+            SetProgressState(Colors.DodgerBlue, "");
+            Status = "Nahrávám…";
             var ok = false;
             string detail;
+            var notFound = false;
             try
             {
                 var progress = new Progress<double>(p =>
@@ -109,21 +122,26 @@ namespace XStanMauiApp.ViewModels
                 await _uploader.UploadAsync(_filePath!, progress);
                 _lastUploadFailed = false;
                 Progress = 1;
-                Status = "Upload completed.";
+                Status = "Upload hotov.";
+                SetProgressState(Colors.Green, "ok");
                 ok = true;
-                detail = "File uploaded to the server over SFTP.";
+                detail = "Úspěšně nahráno";
             }
             catch (Exception ex)
             {
+                notFound = ex is RemoteDirectoryNotFoundException;
                 _lastUploadFailed = true;
-                Status = $"Upload failed: {ex.Message} Press Try Again.";
+                SetProgressState(Colors.Red, "Chyba");
+                Status = $"Chyba: {ex.Message} klikni na Zkusit znovu.";
                 detail = ex.Message;
             }
             finally
             {
                 IsBusy = false;
             }
-            await ShowResultAsync(ok ? "OK" : "NOK", detail);
+            if (ok) await ShowMessageAsync("Upload result", detail, "Close");
+            else if (notFound) await ShowMessageAsync("Upload result", RemoteDirectoryNotFoundException.UserMessage, "OK");
+            else await ShowResultAsync("NOK", detail);
         }
 
         /// <summary>Asks for the server password once and stores it encrypted (Windows DPAPI).</summary>
@@ -139,6 +157,12 @@ namespace XStanMauiApp.ViewModels
             return true;
         }
 
+        private static Task ShowMessageAsync(string title, string message, string button)
+        {
+            var page = Application.Current?.Windows.FirstOrDefault()?.Page;
+            return page is null ? Task.CompletedTask : page.DisplayAlertAsync(title, message, button);
+        }
+
         private static Task ShowResultAsync(string result, string detail)
         {
             var page = Application.Current?.Windows.FirstOrDefault()?.Page;
@@ -150,6 +174,7 @@ namespace XStanMauiApp.ViewModels
             _filePath = path;
             _lastUploadFailed = false;
             Progress = 0;
+            SetProgressState(Colors.DodgerBlue, "");
             OnChanged(nameof(HasFile));
             OnChanged(nameof(FileText));
             RefreshCommands();
